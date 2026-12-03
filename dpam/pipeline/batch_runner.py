@@ -280,7 +280,8 @@ class BatchRunner:
             results = run_step3_batch(
                 proteins, self.working_dir, self.data_dir,
                 threads=self.cpus,
-                path_resolver=self.resolver
+                path_resolver=self.resolver,
+                scratch_dir=self.scratch_dir
             )
 
             for protein, success in results.items():
