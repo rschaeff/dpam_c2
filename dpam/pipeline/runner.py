@@ -53,7 +53,8 @@ class DPAMPipeline:
             cpus: Number of CPUs to use
             resume: Resume from checkpoints if available
             skip_addss: Skip addss.pl secondary structure (PSIPRED not available)
-            scratch_dir: Local scratch dir for DALI temp I/O (default: NFS working dir)
+            scratch_dir: Local scratch dir for foldseek and DALI temp I/O
+                (default: NFS working dir)
             dali_workers: DALI worker count (default: same as cpus)
             sharded: Use sharded directory layout (None = auto-detect)
         """
@@ -222,7 +223,8 @@ class DPAMPipeline:
         elif step == PipelineStep.FOLDSEEK:
             from dpam.steps.step03_foldseek import run_step3
             return run_step3(prefix, self.working_dir, self.data_dir, self.cpus,
-                             path_resolver=r)
+                             path_resolver=r,
+                             scratch_dir=self.scratch_dir)
 
         elif step == PipelineStep.FILTER_FOLDSEEK:
             from dpam.steps.step04_filter_foldseek import run_step4
