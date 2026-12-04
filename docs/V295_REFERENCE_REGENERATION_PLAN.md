@@ -343,6 +343,31 @@ validation set, old vs new.
    §0.2) from the October inputs on hgd. Gate B: retrain for 30 epochs and match
    `domass_epo29`'s held-out CE (~0.27) and its predictions on the 10K validation set to within
    noise.
+
+   **Status (2026-12-04): harness in `scripts/domass/`; Gate A passed, Gate B passed on held-out CE.**
+   - Gate A: `prepare_features.py` on the October inputs (copied from hgd) gives the original
+     6,242,581 rows from 18,700 proteins. Label and every column whose convention did not change
+     match the January 2023 data exactly (multiset comparison). The production model scores
+     CE 0.271, AUROC 0.952, ECE 0.027 on every fold of the regenerated data (1.24 before the
+     v1 conventions were restored).
+   - Gate B: 4-fold retrain (SLURM 695451; `train.py`, step8b recipe, 30 epochs, ~2 h per fold on
+     4 CPUs), each fold held out in turn, epoch-29 checkpoint scored with `evaluate.py`:
+
+     | Held-out fold | Production CE / AUROC / ECE | Retrained CE / AUROC / ECE | r vs production | Same decision at P ≥ 0.6 |
+     |---|---|---|---|---|
+     | 1 | 0.271 / 0.952 / 0.027 | 0.256 / 0.955 / 0.007 | 0.987 | 96.3% |
+     | 2 | 0.270 / 0.952 / 0.027 | 0.272 / 0.951 / 0.015 | 0.969 | 94.3% |
+     | 3 | 0.271 / 0.952 / 0.027 | 0.263 / 0.953 / 0.011 | 0.982 | 95.7% |
+     | 4 | 0.271 / 0.952 / 0.027 | 0.255 / 0.956 / 0.010 | 0.987 | 96.6% |
+
+     Production's numbers are partly in-sample (it was trained on a different shuffle of the same
+     rows), so the retrains match it on genuinely held-out data and are better calibrated. Train
+     and test loss stay within 0.001, in line with the original step8b logs (0.24–0.27 at
+     epoch 29). The fold-to-fold spread (mean |ΔP| 0.04–0.06 vs production) is seed and split
+     variation.
+   - Not yet done: the second half of Gate B, comparing predictions on the 10K validation set by
+     running steps 16–24 with a retrained checkpoint. Checkpoints are in
+     `../dpam_c2_data/domass_retrain/models/fold*/` and load in step 16 unchanged.
 4. Decision gate: keep / recalibrate (Platt on logits) / retrain, by AUROC and calibration error.
 
 ### WS6: validation
