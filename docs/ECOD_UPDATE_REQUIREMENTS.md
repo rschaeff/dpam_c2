@@ -580,9 +580,9 @@ updated in sync.
 1. **ecod_internal format is richer than parsed**: Files contain alignment strings
    (col 3+) that DPAM ignores. Only cols 0-2 (ecod_num, zscore, qscore) are used.
 
-2. **ECOD_norms may be vestigial**: The v2 code loads it in `load_ecod_data()` but
-   the current step 08 implementation doesn't use it for score normalization.
-   Retained for backward compatibility.
+2. **ECOD_norms is used** (corrected 2026-12-04): step 10 computes `znorm = z / norm`
+   for the judge score (`> 0.225`). Values equal the self-alignment Z; see
+   `V295_REFERENCE_REGENERATION_PLAN.md` §3.2.
 
 3. **Missing DSSP files**: 173 of 63,065 ECOD70 domains lack `.dssp` files (too
    small for DSSP). These domains can still be used for DALI alignment but may
