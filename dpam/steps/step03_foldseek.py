@@ -8,6 +8,7 @@ Batch mode uses createdb + search + convertalis (one invocation for all
 proteins, amortizing target DB index loading).
 """
 
+import os
 import shutil
 from pathlib import Path
 from typing import Dict, List
@@ -23,7 +24,8 @@ def run_step3(
     working_dir: Path,
     data_dir: Path,
     threads: int = 1,
-    path_resolver=None
+    path_resolver=None,
+    scratch_dir: Path = None
 ) -> bool:
     """
     Run Step 3: Foldseek structure search.
@@ -37,6 +39,19 @@ def run_step3(
         data_dir: Directory containing ECOD_foldseek_DB
         threads: Number of threads
         path_resolver: Optional PathResolver for sharded output directories
+        scratch_dir: Optional local scratch directory for foldseek temp I/O.
+            When set, foldseek's tmp tree goes to
+            scratch_dir/dpam_foldseek_{prefix}/ instead of NFS; the .foldseek
+            result and .foldseek.log still land in the NFS step 3 directory.
+
+            This matters for correctness, not just speed. foldseek's search
+            writes one shard per thread and then renames them (mmseqs `mvdb`
+            strualn.N -> aln.N). With --threads 272 (nproc on the leda 96GB
+            nodes) that is 272 renames per protein on NFS, and 8 of 45,932
+            Mucorales proteins died there with "Could not copy file
+            .../strualn.195 to .../aln.195! Error: Search died" -- after the
+            search itself had already succeeded. Node-local tmp removes the
+            NFS rename entirely.
 
     Returns:
         True if successful
@@ -45,6 +60,10 @@ def run_step3(
     resolver = path_resolver or PathResolver(working_dir, sharded=False)
 
     logger.info(f"=== Step 3: Foldseek Structure Search for {prefix} ===")
+
+    # Bound before the try: the finally below references it, and there are early returns
+    # (missing PDB, missing database) between here and where the tmp dir is chosen.
+    scratch_base = None
 
     try:
         # Convert to absolute paths
@@ -60,7 +79,15 @@ def run_step3(
         # Output to step 3 directory
         step3_dir = resolver.step_dir(3)
         output_file = step3_dir / f'{prefix}.foldseek'
-        tmp_dir = step3_dir / f'foldseek_tmp_{prefix}'  # Unique per protein to avoid race condition
+        # Unique per protein to avoid race condition. Prefer node-local scratch when offered:
+        # see the scratch_dir note in the docstring for why this is a correctness fix.
+        if scratch_dir:
+            scratch_base = Path(scratch_dir).resolve() / f'dpam_foldseek_{prefix}'
+            scratch_base.mkdir(parents=True, exist_ok=True)
+            tmp_dir = scratch_base
+            logger.info(f"Using local scratch for foldseek tmp: {tmp_dir}")
+        else:
+            tmp_dir = step3_dir / f'foldseek_tmp_{prefix}'
 
         # Foldseek database files are in data_dir directly, not in subdirectory
         database = data_dir / 'ECOD_foldseek_DB'
@@ -108,13 +135,22 @@ def run_step3(
         logger.exception("Exception details:")
         return False
 
+    finally:
+        # easy_search removes tmp_dir on success only, leaving it behind on failure for diagnosis.
+        # That is still true for the NFS default. Node-local scratch is unreachable once the job
+        # ends, so drop it rather than leak node-local disk across a long array; the diagnostically
+        # useful part -- the .foldseek.log with foldseek's own error -- is written to NFS either way.
+        if scratch_base is not None and scratch_base.exists():
+            shutil.rmtree(scratch_base, ignore_errors=True)
+
 
 def run_step3_batch(
     proteins: List[str],
     working_dir: Path,
     data_dir: Path,
     threads: int = 1,
-    path_resolver=None
+    path_resolver=None,
+    scratch_dir: Path = None
 ) -> Dict[str, bool]:
     """
     Run Step 3 for multiple proteins using batch foldseek workflow.
@@ -128,12 +164,19 @@ def run_step3_batch(
         data_dir: Directory containing ECOD_foldseek_DB
         threads: Number of threads for foldseek search
         path_resolver: Optional PathResolver for sharded output directories
+        scratch_dir: Optional local scratch directory for foldseek temp I/O.
+            Same rationale as run_step3: it is the per-thread shard rename
+            inside the tmp tree that fails on NFS. The query/result databases
+            and the split per-protein outputs stay on NFS.
 
     Returns:
         Dict mapping protein prefix to success (True/False)
     """
     from dpam.core.path_resolver import PathResolver
     resolver = path_resolver or PathResolver(working_dir, sharded=False)
+
+    # Bound at the top of the body so the finally below is safe no matter which return fires.
+    scratch_base = None
 
     logger.info(
         f"=== Step 3 Batch: Foldseek for {len(proteins)} proteins ==="
@@ -194,7 +237,14 @@ def run_step3_batch(
 
         # Step 2: Search all queries against ECOD DB
         result_db = batch_dir / 'resultDB'
-        tmp_dir = batch_dir / 'tmp'
+        if scratch_dir:
+            # os.getpid() keeps concurrent batch runs on one node from colliding.
+            scratch_base = Path(scratch_dir).resolve() / f'dpam_foldseek_batch_{os.getpid()}'
+            scratch_base.mkdir(parents=True, exist_ok=True)
+            tmp_dir = scratch_base / 'tmp'
+            logger.info(f"Using local scratch for batch foldseek tmp: {tmp_dir}")
+        else:
+            tmp_dir = batch_dir / 'tmp'
         logger.info(
             f"Searching {len(valid_proteins)} queries vs ECOD database "
             f"(threads={threads})..."
@@ -240,6 +290,11 @@ def run_step3_batch(
         if batch_dir.exists():
             shutil.rmtree(batch_dir)
             logger.debug("Cleaned up batch foldseek directory")
+        # batch_dir is on NFS; the node-local scratch tree is separate and must be dropped too,
+        # or a long array leaks node-local disk one tmp tree per task.
+        if scratch_base is not None and scratch_base.exists():
+            shutil.rmtree(scratch_base, ignore_errors=True)
+            logger.debug(f"Cleaned up local scratch: {scratch_base}")
 
     return results
 

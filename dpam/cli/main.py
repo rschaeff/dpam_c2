@@ -60,7 +60,7 @@ Examples:
     run_parser.add_argument('--skip-addss', action='store_true',
                            help='Skip addss.pl (requires PSIPRED). Set when PSIPRED unavailable.')
     run_parser.add_argument('--scratch-dir', type=Path, default=None,
-                           help='Local scratch dir for DALI temp I/O (default: NFS working dir)')
+                           help='Local scratch dir for foldseek and DALI temp I/O (default: NFS working dir)')
     run_parser.add_argument('--dali-workers', type=int, default=None,
                            help='DALI worker count (default: same as --cpus). '
                                 'DALI is I/O-bound; try 4x CPUs with local scratch.')
@@ -85,7 +85,7 @@ Examples:
     step_parser.add_argument('--skip-addss', action='store_true',
                             help='Skip addss.pl (requires PSIPRED)')
     step_parser.add_argument('--scratch-dir', type=Path, default=None,
-                            help='Local scratch dir for DALI temp I/O (default: NFS working dir)')
+                            help='Local scratch dir for foldseek and DALI temp I/O (default: NFS working dir)')
     step_parser.add_argument('--dali-workers', type=int, default=None,
                             help='DALI worker count (default: same as --cpus). '
                                  'DALI is I/O-bound; try 4x CPUs with local scratch.')
@@ -134,7 +134,7 @@ Examples:
     batch_run_parser.add_argument('--skip-addss', action='store_true',
                                   help='Skip addss.pl (requires PSIPRED)')
     batch_run_parser.add_argument('--scratch-dir', type=Path, default=None,
-                                  help='Local scratch dir for DALI temp I/O (default: NFS working dir)')
+                                  help='Local scratch dir for foldseek and DALI temp I/O (default: NFS working dir)')
     batch_run_parser.add_argument('--dali-workers', type=int, default=None,
                                   help='DALI worker count (default: same as --cpus). '
                                        'DALI is I/O-bound; try 4x CPUs with local scratch.')
@@ -182,7 +182,7 @@ Examples:
     slurm_batch_parser.add_argument('--dry-run', action='store_true',
                                      help='Generate script without submitting')
     slurm_batch_parser.add_argument('--scratch-dir', type=Path, default=None,
-                                     help='Local scratch dir for DALI temp I/O (default: /tmp for SLURM)')
+                                     help='Local scratch dir for foldseek and DALI temp I/O (default: /tmp for SLURM)')
     slurm_batch_parser.add_argument('--dali-workers', type=int, default=None,
                                      help='DALI worker count (default: min(cpus*4, 64) with scratch)')
     slurm_batch_parser.add_argument('--flat', action='store_true',

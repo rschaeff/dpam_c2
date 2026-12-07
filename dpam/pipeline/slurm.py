@@ -201,7 +201,8 @@ def generate_batch_slurm_script(
         partition: SLURM partition
         log_dir: Directory for logs
         skip_addss: Skip addss.pl (PSIPRED not available)
-        scratch_dir: Local scratch dir for DALI temp I/O (default: /tmp for SLURM)
+        scratch_dir: Local scratch dir for foldseek and DALI temp I/O
+            (default: /tmp for SLURM)
         dali_workers: DALI worker count (default: min(cpus*4, 64) when scratch_dir is set)
 
     Returns:
@@ -295,7 +296,8 @@ def submit_batch_slurm(
         time_limit: Time limit
         partition: SLURM partition
         skip_addss: Skip addss.pl
-        scratch_dir: Local scratch dir for DALI temp I/O (default: /tmp for SLURM)
+        scratch_dir: Local scratch dir for foldseek and DALI temp I/O
+            (default: /tmp for SLURM)
         dali_workers: DALI worker count (default: min(cpus*4, 64) when scratch is set)
 
     Returns:
