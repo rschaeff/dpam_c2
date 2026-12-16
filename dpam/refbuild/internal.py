@@ -118,16 +118,16 @@ def _code(i: int) -> str:
 def sweep_hgroup(uids: List[str], pdb_dir: Path, work: Path, dali_bin: Path,
                  raw_out: Path, queries: Optional[List[str]] = None,
                  targets: Optional[List[str]] = None,
-                 pairwise: bool = False) -> Dict[str, str]:
+                 pairwise: bool = True) -> Dict[str, str]:
     """
     Run each member as a DaliLite query against all members (self included)
     and append its hits to raw_out.
 
-    pairwise=False searches each query against the members as a database.
-    pairwise=True runs one DaliLite comparison per ordered pair (--cd1/--cd2),
-    as original step 15 did with --pdbfile1/--pdbfile2. Z is the same either
-    way, but database mode can give a pair a different alignment in each
-    direction; pairwise mode is symmetric and reproduces develop285.
+    pairwise=True (default) runs one DaliLite comparison per ordered pair
+    (--cd1/--cd2), as original step 15 did with --pdbfile1/--pdbfile2; it is
+    symmetric and reproduces develop285. pairwise=False searches each query
+    against the members as a database: about 2.3x cheaper, same self Z, but it
+    can give a pair a different alignment in each direction.
 
     queries / targets (subsets of uids, default all) restrict the sweep to
     those query x target pairs, e.g. to add members to an existing sweep.

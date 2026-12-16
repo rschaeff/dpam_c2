@@ -96,8 +96,8 @@ its own **ECOD H-group**, itself included ("internal comparisons" in Schaeffer
 et al., PNAS 2023). Hits with Z < 2 (DaliLite's reporting threshold) are
 dropped. The original ran each ordered pair with pairwise `dali.pl
 --pdbfile1/--pdbfile2` (step 15). `sweep_hgroup(pairwise=True)` does the same
-(one `--cd1/--cd2` run per ordered pair on imported `.dat` files) and is the mode
-to use. Database mode (`pairwise=False`, one search per member against the
+(one `--cd1/--cd2` run per ordered pair on imported `.dat` files) and is the
+default. Database mode (`pairwise=False`, one search per member against the
 H-group) is about 2.3× cheaper and gives the same self Z and outlier sets, but
 it can align a pair differently in each direction, so its `.info` files match
 develop285 less often (1,345 vs 1,927 of 3,215 on the 40-H-group sample).
