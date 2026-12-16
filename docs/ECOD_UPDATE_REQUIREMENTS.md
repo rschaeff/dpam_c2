@@ -10,6 +10,12 @@ document specifies each file's exact format, which pipeline steps consume it,
 how it was historically generated, and what changes during an ECOD version
 update.
 
+> **Corrections, 2026-10-20.** Several "Generation" sections below were guesses
+> made before the inherited files had been checked. The definitions have since
+> been reproduced exactly from develop285, and generators exist in
+> `dpam/refbuild/`. **`docs/REFERENCE_BUILD.md` is authoritative**; the sections
+> below have been corrected where they were wrong.
+
 **Current data**: ECOD develop285, ~63,000 ECOD70 representative domains.
 
 ---
@@ -20,7 +26,7 @@ update.
 |------|--------|---------|----------------|-------------------|
 | `ecod.latest.domains` | TSV, 16 cols | ~800K+ | 08, 15, 23 | **Source of truth** — drives everything |
 | `ECOD_length` | WSV, 3 cols | 63,065 | 08, 23 | Low: simple extraction |
-| `ECOD_norms` | WSV, 2 cols | 62,653 | 08 | **High: requires all-vs-all DALI** |
+| `ECOD_norms` | WSV, 2 cols | 62,653 | 10 (judge znorm) | **High: requires all-vs-all DALI** |
 | `ECOD_pdbmap` | WSV, 3 cols | 63,065 | 05, 06 | Low: simple extraction |
 | `ECOD70/` (= `ECOD_pdbs/`) | PDB + DSSP | 63,065 + 62,892 | 07, 08 | Medium: structure extraction |
 | `posi_weights/{shard}/` | WSV, 4 cols | ~63K files | 08, 23 | **High: requires all-vs-all DALI** |
@@ -92,12 +98,10 @@ update.
 
 **Consumers**: Step 08 (normalize qscore), Step 23 (fallback weights when posi_weights missing)
 
-**Generation**: Count residues in each ECOD70 PDB file, or extract from `ecod.latest.domains` column 7 (pdb_range). Pseudocode:
-```python
-for domain in ecod70_domains:
-    length = count_residues(f"ECOD70/{domain.ecod_num}.pdb")
-    print(f"{domain.ecod_num}\t{domain.ecod_id}\t{length}")
-```
+**Generation** (verified 63,065/63,065): the number of residues spanned by
+`seqid_range` (column 8 of `ecod.latest.domains`), observed or not. It is *not*
+the residue count of the PDB file (000000003: 124 vs 115 in the PDB).
+`dpam.refbuild.simple.write_ecod_length`.
 
 ---
 
@@ -118,9 +122,9 @@ for domain in ecod70_domains:
 
 **Loaded by**: `reference_data.load_ecod_norms()` → `Dict[ecod_num → float]`
 
-**Consumers**: Step 08 (not directly used in current v2 code path — present for v1 compatibility)
+**Consumers**: Step 10 (FILTER_DOMAINS judge): `znorm = z / norm`, +1 to the judge score when znorm > 0.225 (v1 step11 does the same); `io/writers.py`.
 
-**Generation**: **Requires all-vs-all DALI.** Run self-alignment for each ECOD70 domain and record the Z-score. The normalization value appears to be max Z-score from internal comparisons.
+**Generation** (verified): the DaliLite self-comparison Z of the template (13/13 rerun exactly; equals the self row of `.info` for 548/548).
 
 **Note**: 62,653 entries vs 63,065 in ECOD_length — some domains too small for DALI self-alignment.
 
@@ -149,7 +153,7 @@ Key is `{PDB_ID_UPPER}_{chain}` (e.g., `2RSP_A`). Only single-chain domains are 
 
 **Consumers**: Step 05 (MAP_ECOD — maps foldseek PDB hits to ECOD domains), Step 06 (DALI_CANDIDATES)
 
-**Generation**: Extract from `ecod.latest.domains` columns 0, 4, 6 (uid, pdb, pdb_range).
+**Generation** (verified 63,065/63,065): uid, pdb, **seqid_range** (columns 1, 5, 8 of `ecod.latest.domains`), not pdb_range.
 
 ---
 
@@ -195,12 +199,13 @@ done via ECOD's own domain extraction pipeline.
 
 | Col | Content | Type | Interpretation |
 |-----|---------|------|----------------|
-| 0 | position (1-based) | int | Residue position in domain |
-| 1 | aligned_count | int | Number of ECOD70 hits aligning this position |
-| 2 | total_hits | int | Total number of ECOD70 hits (same for all positions) |
-| 3 | weight | float | `aligned_count / total_hits` |
+| 0 | position (1-based) | int | DALI residue index (residues with a complete backbone) |
+| 1 | aligned_count | int | Number of `.info` rows aligning this position |
+| 2 | total_hits | int | Number of rows in the template's `.info` file |
+| 3 | weight | float | `round(aligned_count / total_hits, 2)` |
 
-Number of rows = domain length (matches ECOD_length).
+Number of rows = residues DaliLite imports from the PDB, which is often less
+than ECOD_length (unobserved residues).
 
 **Loaded by**: `reference_data.load_ecod_weights()` → `Dict[position → weight]`
 
@@ -208,23 +213,9 @@ Number of rows = domain length (matches ECOD_length).
 - **Step 08**: Computes qscore = `Σ weight[template_res] / total_weight` for aligned positions
 - **Step 23**: Computes weighted coverage ratio for full/part classification
 
-**Generation**: **This is the most expensive reference data to generate.** Requires running DALI for every ECOD70 domain against every other ECOD70 domain, then counting how often each residue position participates in a structural alignment.
-
-Pseudocode:
-```python
-for domain in ecod70:
-    hit_count = 0
-    position_counts = {pos: 0 for pos in range(1, domain.length + 1)}
-    for other_domain in ecod70:
-        alignment = dali_align(domain, other_domain)
-        if alignment.zscore >= threshold:
-            hit_count += 1
-            for (qres, tres) in alignment.pairs:
-                position_counts[tres] += 1
-    for pos in sorted(position_counts):
-        weight = position_counts[pos] / hit_count
-        print(f"{pos}\t{position_counts[pos]}\t{hit_count}\t{weight:.2f}")
-```
+**Generation** (verified 548/548 exactly): counted over the template's
+`.info` rows, i.e. DALI hits within its **H-group**, both directions, self
+included. See `docs/REFERENCE_BUILD.md` and `dpam.refbuild.internal`.
 
 **Database alternative**: `ecod_commons.dpam_position_weights(ecod_num, position, weight)`
 
@@ -234,7 +225,7 @@ for domain in ecod70:
 
 ### 7. `ecod_internal/{shard}/{ecod_num}.info`
 
-**Source**: **All-vs-all DALI alignment.** Each file contains the alignment results of one ECOD70 domain against all other ECOD70 domains.
+**Source**: DaliLite all-vs-all **within the template's H-group** ("internal comparisons", PNAS 2023), Z >= 2, each pair in both directions, self included twice.
 
 **Format**: Whitespace-separated, 3+ columns. Sharded by last 2 digits of ecod_num.
 
@@ -250,13 +241,13 @@ for domain in ecod70:
 | 2 | qscore (raw, not normalized) | float |
 | 3+ | alignment string | string (optional, not parsed by DPAM) |
 
-Number of rows = number of ECOD70 domains that aligned with z >= threshold.
+Number of rows = 2 x (H-group partners with Z >= 2, including self). Column 2 is the sum of the template's posi_weights over the residues the row aligns.
 
 **Loaded by**: `reference_data.load_ecod_domain_info()` → `(zscores_list, qscores_list)`
 
 **Consumers**: Step 08 — used to compute **percentiles**:
 - `ztile = fraction of reference zscores > query zscore` (0.0 = best)
-- `qtile = fraction of reference qscores > query qscore` (0.0 = best)
+- `qtile = fraction of reference raw qscores > the hit's raw qscore` (0.0 = best)
 
 These percentiles are ML features for DOMASS (step 15/16).
 
@@ -282,8 +273,8 @@ For domains with standard numbering (chain starts at 1), this is an identity map
 
 | Col | Content | Type |
 |-----|---------|------|
-| 0 | PDB residue number (from ECOD70 PDB file) | int |
-| 1 | ECOD sequential position | int |
+| 0 | DALI residue index (1..N, complete-backbone residues of the ECOD70 PDB) | int |
+| 1 | position within the domain's seqid range (step 5 HH template numbering) | int |
 
 **Consumers**:
 - **Step 15** (PREPARE_DOMASS): Maps DALI template residues through ECOD map to get sequential positions for consensus features
@@ -291,19 +282,16 @@ For domains with standard numbering (chain starts at 1), this is an identity map
 
 **Note**: V1 `step15_prepare_domass.py` opens maps as `ECOD_maps/{ecodid}.map` using the **ecod_num** from `_good_hits` column 1, which despite the variable name `ecodid` is actually `ecod_num`. The naming is confusing but consistent.
 
-**Generation**: For each ECOD70 domain PDB, create mapping from ATOM record residue numbers to sequential 1-based positions:
-```python
-for domain_pdb in ecod70_pdbs:
-    resids = sorted(set(atom.resid for atom in domain_pdb.atoms))
-    for seq_pos, pdb_resid in enumerate(resids, 1):
-        print(f"{pdb_resid}\t{seq_pos}")
-```
+**Generation** (verified 1,999/2,000 sampled): column 0 is the DALI index
+(1..N over residues with a complete N/CA/C/O backbone, in file order); column 1
+is the residue's position in the seqid range (PDBs are numbered by seqid). Templates DaliLite cannot import (e.g. CA-only)
+have an empty map. `dpam.refbuild.simple.ecod_map`.
 
 ---
 
 ### 9. `tgroup_length`
 
-**Source**: Average domain length per ECOD T-group.
+**Source**: **Median** domain length (ECOD_length) per T-group over the ECOD70 templates (verified 3,914/3,914; the mean does not match).
 
 **Format**: Whitespace-separated, 2 columns.
 ```
@@ -315,7 +303,7 @@ for domain_pdb in ecod70_pdbs:
 | Col | Content | Type |
 |-----|---------|------|
 | 0 | T-group ID (X.H.T format) | string |
-| 1 | average length | float |
+| 1 | median length | float |
 
 **3,914 entries** (one per T-group).
 
@@ -323,17 +311,7 @@ for domain_pdb in ecod70_pdbs:
 
 **Consumers**: Step 23 — computes `length_ratio = domain_length / tgroup_avg_length` for full/part classification threshold.
 
-**Generation**: Group ECOD_length entries by T-group (from ecod.latest.domains col 3), compute mean length per group:
-```python
-from collections import defaultdict
-tgroup_lengths = defaultdict(list)
-for ecod_num, (ecod_id, length) in ecod_lengths.items():
-    tgroup = '.'.join(ecod_metadata[ecod_num].f_id.split('.')[:3])
-    tgroup_lengths[tgroup].append(length)
-for tgroup in sorted(tgroup_lengths):
-    avg = sum(tgroup_lengths[tgroup]) / len(tgroup_lengths[tgroup])
-    print(f"{tgroup}\t{avg:.1f}")
-```
+**Generation**: median of ECOD_length per T-group; `dpam.refbuild.simple.write_tgroup_length`.
 
 ---
 
@@ -428,16 +406,16 @@ Fast to generate (~minutes for 63K structures).
 
 ```
 ecod.latest.domains (source of truth)
-  ├── ECOD_length          (extract: uid, domain_id, count residues)
-  ├── ECOD_pdbmap          (extract: uid, pdb, pdb_range)
-  ├── tgroup_length        (aggregate: ECOD_length grouped by T-group)
+  ├── ECOD_length          (extract: uid, domain_id, span of seqid_range)
+  ├── ECOD_pdbmap          (extract: uid, pdb, seqid_range)
+  ├── tgroup_length        (median ECOD_length per T-group)
   ├── ECOD70/ PDB files    (extract domains from parent PDBs)
   │     ├── ECOD70/ DSSP   (run dsspcmbi on each PDB)
   │     ├── ECOD_foldseek_DB  (foldseek createdb on ECOD70/)
   │     ├── pdb70*          (hhblits + hhmake + ffindex_build)
   │     └── ECOD_maps/      (PDB resid → sequential position mapping)
   │
-  └── All-vs-all DALI      (DALI each ECOD70 domain vs all others)
+  └── All-vs-all DALI      (within each H-group, both directions, Z >= 2)
         ├── ECOD_norms      (self-alignment z-scores)
         ├── ecod_internal/  (per-domain hit lists with z/q-scores)
         └── posi_weights/   (per-position alignment frequency)
@@ -457,9 +435,9 @@ ecod.latest.domains (source of truth)
 
 These can be generated directly from `ecod.latest.domains` and the ECOD70 PDBs:
 
-- [ ] **ECOD_length**: Extract ecod_num, ecod_id, residue count from ECOD70 PDBs
-- [ ] **ECOD_pdbmap**: Extract ecod_num, pdb_id, chain:ranges from domains file
-- [ ] **tgroup_length**: Aggregate ECOD_length by T-group (from domains file col 3)
+- [ ] **ECOD_length**: Extract ecod_num, ecod_id, span of seqid_range
+- [ ] **ECOD_pdbmap**: Extract ecod_num, pdb_id, seqid_range from domains file
+- [ ] **tgroup_length**: Median ECOD_length by T-group (from domains file col 4, f_id)
 - [ ] **ECOD_maps/**: Generate PDB→sequential maps for each ECOD70 PDB
 
 ### Phase 2: Structure Processing (hours)
@@ -473,12 +451,12 @@ These can be generated directly from `ecod.latest.domains` and the ECOD70 PDBs:
 
 This is the most expensive step. Generates three interdependent reference files.
 
-- [ ] **Run all-vs-all DALI**: Each of ~63K ECOD70 domains aligned against all others. With N domains, this is O(N²) = ~4 billion pairwise alignments, though symmetry and Z-score thresholds reduce this significantly.
-- [ ] **ECOD_norms**: Extract self-alignment (or max) Z-scores
+- [ ] **Run all-vs-all DALI within each H-group**: for develop285 that is 41.8M ordered (query, member) pairs, not 4 billion; the three largest H-groups (11.1, 2003.1, 2002.1) are half of it.
+- [ ] **ECOD_norms**: Extract self-alignment Z-scores
 - [ ] **ecod_internal/**: For each domain, collect all hit z-scores and q-scores
 - [ ] **posi_weights/**: For each domain, count per-position alignment frequency across all hits
 
-**Estimated compute**: With Fortran DaliLite at ~50ms per alignment on average, 63K × 63K / 2 ≈ 2 billion alignments ≈ 100M seconds ≈ 3.2 years of single-core time. With 1000 cores: ~1.2 days. Pre-filtering (same X-group, similar length) would reduce this dramatically.
+**Estimated compute**: see `docs/REFERENCE_BUILD.md` (measured cost per pair, pairwise and database mode).
 
 **Alternative**: If the ECOD update process already runs all-vs-all DALI for clustering, the alignment results can be repurposed directly.
 
