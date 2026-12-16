@@ -286,7 +286,8 @@ class DPAMPipeline:
 
         elif step == PipelineStep.GET_CONFIDENT:
             from dpam.steps.step17_get_confident import run_step17
-            return run_step17(prefix, self.working_dir, path_resolver=r)
+            return run_step17(prefix, self.working_dir, path_resolver=r,
+                              data_dir=self.data_dir)
 
         elif step == PipelineStep.GET_MAPPING:
             from dpam.steps.step18_get_mapping import run_step18

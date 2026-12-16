@@ -16,9 +16,10 @@ Output:
     - {prefix}.step23_predictions: Domain classifications (full/part/miss)
 
 Classification Logic (V1-compatible):
-    full:  prob ≥0.85, (weighted_ratio ≥0.66 OR length_ratio ≥0.66) AND both ≥0.33
-    part:  prob ≥0.85, (weighted_ratio ≥0.33 OR length_ratio ≥0.33)
-    miss:  prob <0.85 OR both ratios <0.33
+    (full_prob is 0.85 in v1; {data_dir}/domass_cutoffs can set it)
+    full:  prob ≥full_prob, (weighted_ratio ≥0.66 OR length_ratio ≥0.66) AND both ≥0.33
+    part:  prob ≥full_prob, (weighted_ratio ≥0.33 OR length_ratio ≥0.33)
+    miss:  prob <full_prob OR both ratios <0.33
 
 Algorithm:
     1. Load merged domain groups from step 22
@@ -31,10 +32,11 @@ Algorithm:
 """
 
 from pathlib import Path
-from typing import Dict, Set, List, Tuple
+from typing import Dict, Set, List, Optional, Tuple
 import logging
 
 from ..utils.ranges import parse_range
+from ..utils.domass_cutoffs import load_domass_cutoffs
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +77,7 @@ def run_step23(
     working_dir: Path,
     data_dir: Path,
     path_resolver=None,
+    full_prob: Optional[float] = None,
     **kwargs
 ) -> bool:
     """
@@ -83,8 +86,10 @@ def run_step23(
     Args:
         prefix: Structure identifier
         working_dir: Working directory containing input/output
-        data_dir: Reference data directory
+        data_dir: Reference data directory; its optional ``domass_cutoffs`` file sets
+            full_prob for the checkpoint there (see dpam/utils/domass_cutoffs.py)
         path_resolver: PathResolver instance for sharded output directories
+        full_prob: Override the minimum probability for full/part (default 0.85)
         **kwargs: Additional arguments (unused)
 
     Returns:
@@ -92,6 +97,7 @@ def run_step23(
     """
     from dpam.core.path_resolver import PathResolver
     resolver = path_resolver or PathResolver(working_dir, sharded=False)
+    cutoffs = load_domass_cutoffs(data_dir, full_prob=full_prob)
 
     logger.info(f"Step 23: Getting predictions for {prefix}")
 
@@ -329,7 +335,7 @@ def run_step23(
 
             # Classify using V1 logic:
             # full: (ratio1 >= 0.66 OR ratio2 >= 0.66) AND (ratio1 >= 0.33 AND ratio2 >= 0.33)
-            if dpam_prob >= 0.85:
+            if dpam_prob >= cutoffs.full_prob:
                 if (weighted_ratio >= 0.66 or length_ratio >= 0.66):
                     if weighted_ratio >= 0.33 and length_ratio >= 0.33:
                         classification = 'full'
@@ -445,7 +451,7 @@ def run_step23(
 
             # Classify using V1 logic:
             # full: (ratio1 >= 0.66 OR ratio2 >= 0.66) AND (ratio1 >= 0.33 AND ratio2 >= 0.33)
-            if dpam_prob >= 0.85:
+            if dpam_prob >= cutoffs.full_prob:
                 if (weighted_ratio >= 0.66 or length_ratio >= 0.66):
                     if weighted_ratio >= 0.33 and length_ratio >= 0.33:
                         classification = 'full'

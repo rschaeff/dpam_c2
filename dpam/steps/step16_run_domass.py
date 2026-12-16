@@ -367,7 +367,9 @@ def run_step16(
     logger.info(f"  Mean probability: {prob_stats['mean']:.3f}")
     logger.info(f"  Median probability: {prob_stats['median']:.3f}")
 
-    high_conf = np.sum(predictions >= 0.6)
-    logger.info(f"  High confidence (≥0.6): {high_conf}/{len(predictions)} ({100*high_conf/len(predictions):.1f}%)")
+    from dpam.utils.domass_cutoffs import load_domass_cutoffs
+    min_prob = load_domass_cutoffs(data_dir).min_prob
+    high_conf = np.sum(predictions >= min_prob)
+    logger.info(f"  High confidence (≥{min_prob:g}): {high_conf}/{len(predictions)} ({100*high_conf/len(predictions):.1f}%)")
 
     return True
