@@ -69,15 +69,21 @@ def load_ecod_norms(data_dir: Path) -> Dict[str, float]:
     return ecod_norms
 
 
-def load_ecod_pdbmap(data_dir: Path) -> Dict[str, Tuple[str, str, List[int]]]:
+def load_ecod_pdbmap(data_dir: Path) -> Dict[str, List[Tuple[str, str, List[int]]]]:
     """
     Load ECOD_pdbmap file.
-    
+
     Format: ecod_num pdb_id chain:ranges
     Example: 000000003 2rsp A:1-124
-    
+
+    A PDB chain commonly holds several ECOD domains (25.5% of chains in
+    develop285 do), each occupying its own residues. Every domain of a chain is
+    kept, matching v1 (``step5_process_hhsearch.py``, which keys its map by
+    residue). Keying one domain per chain drops 26% of the reference.
+
     Returns:
-        Dict mapping pdb_chain -> (ecod_num, chain_id, residue_list)
+        Dict mapping pdb_chain -> list of (ecod_num, chain_id, residue_list),
+        in file order
     """
     file_path = data_dir / 'ECOD_pdbmap'
     logger.debug(f"Loading ECOD PDB map from {file_path}")
@@ -110,9 +116,14 @@ def load_ecod_pdbmap(data_dir: Path) -> Dict[str, Tuple[str, str, List[int]]]:
                 if len(chain_ids) == 1:
                     chain_id = list(chain_ids)[0]
                     pdb_chain = f"{pdb_id.upper()}_{chain_id}"
-                    pdb_map[pdb_chain] = (ecod_num, chain_id, residues)
-    
-    logger.info(f"Loaded {len(pdb_map)} PDB chain mappings")
+                    pdb_map.setdefault(pdb_chain, []).append(
+                        (ecod_num, chain_id, residues)
+                    )
+
+    n_domains = sum(len(v) for v in pdb_map.values())
+    logger.info(
+        f"Loaded {n_domains} ECOD domains across {len(pdb_map)} PDB chains"
+    )
     return pdb_map
 
 
