@@ -17,13 +17,13 @@ class TestStep05MapECOD:
     @pytest.fixture
     def mock_reference_data(self):
         """Create minimal mock ECOD reference data for testing."""
-        # Mock ECOD_pdbmap: pdbchain -> (ecod_num, chainid, residues)
+        # Mock ECOD_pdbmap: pdbchain -> [(ecod_num, chainid, residues), ...]
         ecod_pdbmap = {
-            '2rsp_A': ('000000003', 'A', list(range(1, 125))),  # 1-124
-            '2pma_A': ('000000017', 'A', list(range(4, 145))),  # 4-144
-            '1eu1_A': ('000000020', 'A', list(range(626, 781))),  # 626-780
-            '2iv2_X': ('000000021', 'X', list(range(565, 716))),  # 565-715
-            '1kqf_A': ('000000022', 'A', list(range(851, 1016))),  # 851-1015
+            '2rsp_A': [('000000003', 'A', list(range(1, 125)))],  # 1-124
+            '2pma_A': [('000000017', 'A', list(range(4, 145)))],  # 4-144
+            '1eu1_A': [('000000020', 'A', list(range(626, 781)))],  # 626-780
+            '2iv2_X': [('000000021', 'X', list(range(565, 716)))],  # 565-715
+            '1kqf_A': [('000000022', 'A', list(range(851, 1016)))],  # 851-1015
         }
 
         # Mock ECOD_length: ecod_num -> (ecod_key, length)

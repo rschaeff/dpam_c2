@@ -307,7 +307,8 @@ class ReferenceData:
     """ECOD reference database"""
     ecod_lengths: Dict[str, Tuple[str, int]]  # ecod_num -> (ecod_key, length)
     ecod_norms: Dict[str, float]  # ecod_num -> norm_value
-    ecod_pdbmap: Dict[str, Tuple[str, str, List[int]]]  # pdbchain -> (ecod_num, chainid, residues)
+    # pdbchain -> [(ecod_num, chainid, residues), ...]; a chain may hold several domains
+    ecod_pdbmap: Dict[str, List[Tuple[str, str, List[int]]]]
     ecod_domain_info: Dict[str, Tuple[List[float], List[float]]]  # ecod_num -> (zscores, qscores)
     ecod_weights: Dict[str, Dict[int, float]]  # ecod_num -> {position: weight}
     ecod_metadata: Dict[str, Tuple[str, str]]  # ecod_num -> (ecod_id, family)

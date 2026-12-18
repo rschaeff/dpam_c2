@@ -39,107 +39,119 @@ class ECODMapping:
 def map_pdb_to_ecod(
     hit_id: str,
     alignment: HHSearchAlignment,
-    ecod_pdbmap: Dict[str, Tuple[str, str, List[int]]],
+    ecod_pdbmap: Dict[str, List[Tuple[str, str, List[int]]]],
     ecod_lengths: Dict[str, Tuple[str, int]],
     min_aligned: int = 10
 ) -> List[ECODMapping]:
     """
     Map a single HHsearch hit to ECOD domain(s).
-    
+
+    HHsearch runs against full PDB chains, so one hit can cover several ECOD
+    domains; each is mapped separately, against the residues it owns. This is
+    what makes full-chain search worth its cost, and it matches v1
+    (``step5_process_hhsearch.py``). A domain whose share of the alignment is
+    under ``min_aligned`` is dropped without affecting the others.
+
     Args:
         hit_id: PDB chain ID (e.g., "2RSP_A")
         alignment: HHsearch alignment
-        ecod_pdbmap: PDB chain to ECOD mapping
+        ecod_pdbmap: PDB chain to list of ECOD domains in that chain
         ecod_lengths: ECOD domain lengths
         min_aligned: Minimum aligned residues to keep
-    
+
     Returns:
-        List of ECOD mappings for this hit
+        List of ECOD mappings for this hit, one per domain that qualifies
     """
     # Check if this PDB chain maps to ECOD
     if hit_id not in ecod_pdbmap:
         return []
-    
-    ecod_num, chain_id, pdb_residues = ecod_pdbmap[hit_id]
-    
-    # Build PDB residue to ECOD position mapping
-    pdb_to_ecod_pos = {}
-    for i, pdb_res in enumerate(pdb_residues):
-        pdb_to_ecod_pos[pdb_res] = i + 1  # 1-indexed
-    
+
     # Parse alignment to get aligned PDB residues
     qseq = alignment.query_seq
     hseq = alignment.template_seq
-    
+
     if len(qseq) != len(hseq):
         logger.warning(f"Alignment length mismatch for {hit_id}")
         return []
-    
-    # Walk through alignment
+
+    # Walk the alignment once, collecting (query_pos, template_pos) pairs.
+    # The walk is independent of which domain the template position belongs to.
     query_pos = alignment.query_start - 1
     template_pos = alignment.template_start - 1
-    
-    aligned_query = []
-    aligned_template_pdb = []
-    aligned_template_ecod = []
-    
+
+    aligned_pairs = []
+
     for i in range(len(qseq)):
         if qseq[i] != '-':
             query_pos += 1
         if hseq[i] != '-':
             template_pos += 1
-        
+
         # Both aligned (no gap)
         if qseq[i] != '-' and hseq[i] != '-':
-            # Check if template position maps to ECOD
-            if template_pos in pdb_to_ecod_pos:
-                ecod_pos = pdb_to_ecod_pos[template_pos]
-                aligned_query.append(query_pos)
-                aligned_template_pdb.append(template_pos)
+            aligned_pairs.append((query_pos, template_pos))
+
+    mappings = []
+
+    for ecod_num, chain_id, pdb_residues in ecod_pdbmap[hit_id]:
+        # Build PDB residue to ECOD position mapping for this domain
+        pdb_to_ecod_pos = {}
+        for i, pdb_res in enumerate(pdb_residues):
+            pdb_to_ecod_pos[pdb_res] = i + 1  # 1-indexed
+
+        # Keep only the aligned positions falling inside this domain
+        aligned_query = []
+        aligned_template_pdb = []
+        aligned_template_ecod = []
+
+        for q_pos, t_pos in aligned_pairs:
+            ecod_pos = pdb_to_ecod_pos.get(t_pos)
+            if ecod_pos is not None:
+                aligned_query.append(q_pos)
+                aligned_template_pdb.append(t_pos)
                 aligned_template_ecod.append(ecod_pos)
-    
-    # Filter by minimum aligned residues
-    if len(aligned_query) < min_aligned or len(aligned_template_ecod) < min_aligned:
-        return []
-    
-    # Get ECOD metadata
-    if ecod_num not in ecod_lengths:
-        logger.warning(f"ECOD {ecod_num} not in lengths database")
-        return []
-    
-    ecod_id, ecod_length = ecod_lengths[ecod_num]
-    
-    # Calculate coverage metrics
-    coverage = round(len(aligned_template_ecod) / ecod_length, 3)
-    
-    # Ungapped coverage: span of aligned region
-    ungapped_span = max(aligned_template_ecod) - min(aligned_template_ecod) + 1
-    ungapped_coverage = round(ungapped_span / ecod_length, 3)
-    
-    # Format ranges
-    query_range = residues_to_range(aligned_query, chain_id='')
-    template_ecod_range = residues_to_range(aligned_template_ecod, chain_id='')
-    template_pdb_range = residues_to_range(aligned_template_pdb, chain_id=chain_id)
-    
-    # Create mapping
-    mapping = ECODMapping(
-        ecod_num=ecod_num,
-        ecod_id=ecod_id,
-        hh_prob=alignment.probability,
-        hh_eval=alignment.evalue,
-        hh_score=alignment.score,
-        aligned_cols=alignment.aligned_cols,
-        identities=alignment.identities,
-        similarity=alignment.similarity,
-        sum_probs=alignment.sum_probs,
-        coverage=coverage,
-        ungapped_coverage=ungapped_coverage,
-        query_range=query_range,
-        template_range=template_ecod_range,
-        template_seqid_range=template_pdb_range
-    )
-    
-    return [mapping]
+
+        # Filter by minimum aligned residues
+        if len(aligned_query) < min_aligned or len(aligned_template_ecod) < min_aligned:
+            continue
+
+        # Get ECOD metadata
+        if ecod_num not in ecod_lengths:
+            logger.warning(f"ECOD {ecod_num} not in lengths database")
+            continue
+
+        ecod_id, ecod_length = ecod_lengths[ecod_num]
+
+        # Calculate coverage metrics
+        coverage = round(len(aligned_template_ecod) / ecod_length, 3)
+
+        # Ungapped coverage: span of aligned region
+        ungapped_span = max(aligned_template_ecod) - min(aligned_template_ecod) + 1
+        ungapped_coverage = round(ungapped_span / ecod_length, 3)
+
+        # Format ranges
+        query_range = residues_to_range(aligned_query, chain_id='')
+        template_ecod_range = residues_to_range(aligned_template_ecod, chain_id='')
+        template_pdb_range = residues_to_range(aligned_template_pdb, chain_id=chain_id)
+
+        mappings.append(ECODMapping(
+            ecod_num=ecod_num,
+            ecod_id=ecod_id,
+            hh_prob=alignment.probability,
+            hh_eval=alignment.evalue,
+            hh_score=alignment.score,
+            aligned_cols=alignment.aligned_cols,
+            identities=alignment.identities,
+            similarity=alignment.similarity,
+            sum_probs=alignment.sum_probs,
+            coverage=coverage,
+            ungapped_coverage=ungapped_coverage,
+            query_range=query_range,
+            template_range=template_ecod_range,
+            template_seqid_range=template_pdb_range
+        ))
+
+    return mappings
 
 
 def run_step5(
