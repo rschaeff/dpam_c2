@@ -16,8 +16,9 @@ Quality Labels:
     - bad: Multiple conflicting H-groups (ambiguous)
 
 Filtering Rules:
-    1. Minimum probability: 0.6
-    2. T-group similarity window: 0.05 (if prob ≥ best_prob - 0.05)
+    1. Minimum probability: min_prob (v1: 0.6)
+    2. T-group similarity window: tgroup_window (v1: 0.05; similar if prob ≥ best_prob - window)
+    Both come from {data_dir}/domass_cutoffs if present (dpam/utils/domass_cutoffs.py).
     3. Quality based on hierarchical agreement
 
 Algorithm:
@@ -25,15 +26,17 @@ Algorithm:
     2. Group predictions by domain
     3. For each domain:
         a. Find best probability per T-group
-        b. Identify similar T-groups (within 0.05 of max)
+        b. Identify similar T-groups (within tgroup_window of max)
         c. Extract H-groups from similar T-groups
         d. Assign quality label based on uniqueness
-    4. Write high-confidence predictions (prob ≥ 0.6)
+    4. Write high-confidence predictions (prob ≥ min_prob)
 """
 
 from pathlib import Path
-from typing import Dict, List, Set
+from typing import Dict, List, Optional, Set
 import logging
+
+from dpam.utils.domass_cutoffs import load_domass_cutoffs
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +45,9 @@ def run_step17(
     prefix: str,
     working_dir: Path,
     path_resolver=None,
+    data_dir: Optional[Path] = None,
+    min_prob: Optional[float] = None,
+    tgroup_window: Optional[float] = None,
     **kwargs
 ) -> bool:
     """
@@ -51,6 +57,10 @@ def run_step17(
         prefix: Structure identifier
         working_dir: Working directory containing input/output
         path_resolver: PathResolver instance for sharded output directories
+        data_dir: Reference data directory; its optional ``domass_cutoffs`` file sets
+            the cutoffs for the checkpoint there (see dpam/utils/domass_cutoffs.py)
+        min_prob: Override the minimum probability (default 0.6)
+        tgroup_window: Override the similar-T-group window (default 0.05)
         **kwargs: Additional arguments (unused)
 
     Returns:
@@ -58,6 +68,7 @@ def run_step17(
     """
     from dpam.core.path_resolver import PathResolver
     resolver = path_resolver or PathResolver(working_dir, sharded=False)
+    cutoffs = load_domass_cutoffs(data_dir, min_prob=min_prob, tgroup_window=tgroup_window)
 
     logger.info(f"Step 17: Filtering confident predictions for {prefix}")
 
@@ -139,15 +150,15 @@ def run_step17(
             prob = pred['prob']
 
             # Filter by minimum probability
-            if prob < 0.6:
+            if prob < cutoffs.min_prob:
                 continue
 
-            # Find similar T-groups (within 0.05 of best)
+            # Find similar T-groups (within tgroup_window of best)
             max_prob = max(tgroup_to_best_prob.values())
             similar_tgroups = set()
 
             for other_tgroup, other_prob in tgroup_to_best_prob.items():
-                if other_prob >= max_prob - 0.05:
+                if other_prob >= max_prob - cutoffs.tgroup_window:
                     similar_tgroups.add(other_tgroup)
 
             # Extract H-groups from similar T-groups
